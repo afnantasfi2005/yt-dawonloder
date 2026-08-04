@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ShadowCat Downloader</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: #0a0a0f; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .card { background: #181825; padding: 3rem; border-radius: 2rem; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.8); width: 640px; border: 1px solid #2a2a3a; }
+        h1 { color: #c084fc; font-weight: 600; font-size: 2.2rem; letter-spacing: -0.5px; display: flex; align-items: center; gap: 12px; }
+        h1 small { font-size: 1rem; color: #64748b; font-weight: 400; }
+        .input-group { display: flex; gap: 12px; margin: 28px 0 18px; flex-wrap: wrap; }
+        input { flex:1; padding: 14px 18px; border-radius: 40px; border: 1px solid #334155; background: #0f0f1a; color: #e2e8f0; font-size: 1rem; outline: none; transition: 0.2s; min-width: 200px; }
+        input:focus { border-color: #c084fc; box-shadow: 0 0 0 3px rgba(192,132,252,0.2); }
+        select { padding: 14px 18px; border-radius: 40px; border: 1px solid #334155; background: #0f0f1a; color: #e2e8f0; font-size: 0.95rem; cursor: pointer; }
+        button { background: #c084fc; border: none; padding: 14px 32px; border-radius: 40px; font-weight: 600; color: #0a0a0f; font-size: 1rem; cursor: pointer; transition: 0.15s; box-shadow: 0 0 20px rgba(192,132,252,0.2); }
+        button:hover:not(:disabled) { transform: scale(1.02); background: #a855f7; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        #status { margin-top: 28px; background: #12121e; border-radius: 1.5rem; padding: 20px; border: 1px solid #2a2a3a; color: #cbd5e1; font-size: 0.95rem; display: none; }
+        .progress-bar { height: 6px; background: #2a2a3a; border-radius: 10px; margin: 12px 0; overflow: hidden; }
+        .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #c084fc, #8b5cf6); border-radius: 10px; transition: width 0.4s; }
+        .meta { display: flex; justify-content: space-between; font-size: 0.85rem; color: #94a3b8; }
+        .download-link { margin-top: 14px; display: inline-block; background: #2a2a3a; padding: 10px 20px; border-radius: 30px; color: #e2e8f0; text-decoration: none; font-weight: 500; }
+        .download-link:hover { background: #3a3a4a; }
+        .footer { margin-top: 20px; text-align: center; color: #475569; font-size: 0.75rem; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>⚡ ShadowCat <small>v2.0</small></h1>
+    <div class="input-group">
+        <input id="urlInput" type="text" placeholder="Paste YouTube URL here..." value="https://www.youtube.com/watch?v=dQw4w9WgXcQ" />
+        <select id="qualitySelect">
+            <option value="2160">4K (2160p)</option>
+            <option value="1440">2K (1440p)</option>
+            <option value="1080">1080p</option>
+            <option value="720" selected>720p</option>
+            <option value="480">480p</option>
+            <option value="best">Best Available</option>
+        </select>
+    </div>
+    <button id="downloadBtn">⬇️ Download</button>
+    <div id="status">
+        <div id="statusText">Queued...</div>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="meta"><span id="statusMeta">⏳ Processing</span><span id="progressPercent">0%</span></div>
+        <div id="downloadLinkContainer"></div>
+    </div>
+    <div class="footer">🔒 All downloads are ephemeral · Auto-delete after 2 hours</div>
+</div>
+<script>
+    const urlInput = document.getElementById('urlInput');
+    const qualitySelect = document.getElementById('qualitySelect');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const statusDiv = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const progressFill = document.getElementById('progressFill');
+    const progressPercent = document.getElementById('progressPercent');
+    const statusMeta = document.getElementById('statusMeta');
+    const downloadLinkContainer = document.getElementById('downloadLinkContainer');
+    let pollInterval = null;
+
+    downloadBtn.addEventListener('click', async () => {
+        const url = urlInput.value.trim();
+        if (!url) return alert('Enter a URL, genius.');
+        statusDiv.style.display = 'block';
+        statusText.textContent = '⏳ Queuing...';
+        progressFill.style.width = '0%';
+        progressPercent.textContent = '0%';
+        statusMeta.textContent = '🔄 Initializing';
+        downloadLinkContainer.innerHTML = '';
+        downloadBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/download', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url, quality: qualitySelect.value })
+            });
+            const data = await res.json();
+            if (data.id) startPolling(data.id);
+            else throw new Error('No job ID');
+        } catch (e) {
+            statusText.textContent = '❌ Error: ' + e.message;
+            downloadBtn.disabled = false;
+        }
+    });
+
+    function startPolling(id) {
+        if (pollInterval) clearInterval(pollInterval);
+        pollInterval = setInterval(async () => {
+            try {
+                const res = await fetch('/api/status/' + id);
+                const job = await res.json();
+                if (!job) return;
+                statusText.textContent = `📥 ${job.status}`;
+                progressFill.style.width = job.progress + '%';
+                progressPercent.textContent = Math.round(job.progress) + '%';
+                statusMeta.textContent = job.status === 'processing' ? '⬇️ Downloading...' : job.status === 'done' ? '✅ Complete' : '⚠️ ' + job.filename;
+
+                if (job.status === 'done') {
+                    clearInterval(pollInterval);
+                    downloadBtn.disabled = false;
+                    downloadLinkContainer.innerHTML = `<a class="download-link" href="/api/files/${job.id}">💾 Save Video</a>`;
+                    statusMeta.textContent = '✅ Ready for download';
+                } else if (job.status === 'error') {
+                    clearInterval(pollInterval);
+                    downloadBtn.disabled = false;
+                    statusText.textContent = '❌ Error: ' + job.filename.substring(0, 100);
+                }
+            } catch (e) {}
+        }, 1200);
+    }
+</script>
+</body>
+</html>
